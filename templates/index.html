@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beta-AMP novelty filter</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="masthead">
+  <h1>Beta-AMP novelty filter</h1>
+  <p>Filters candidate peptides against a set of known peptides using
+     <code>cd-hit-2d</code>, with an optional exhaustive Biopython cross-check.</p>
+</header>
+
+<main>
+  <!-- ------------------------------------------------------------------ -->
+  <section class="panel">
+    <h2>1 &middot; Input files</h2>
+    <div class="upload-grid">
+
+      <div class="upload-card" id="card-known" data-role="known">
+        <h3>Known peptides</h3>
+        <p class="hint">The reference set. Candidates matching these are not novel.</p>
+        <input type="file" class="file-input" accept=".xls,.xlsx,.csv,.fasta,.fa">
+        <div class="file-status muted">No file selected.</div>
+        <div class="col-picker hidden">
+          <label>ID column
+            <select class="id-col"></select>
+          </label>
+          <label>Sequence column
+            <select class="seq-col"></select>
+          </label>
+        </div>
+        <div class="warnings"></div>
+      </div>
+
+      <div class="upload-card" id="card-candidate" data-role="candidate">
+        <h3>Candidate peptides</h3>
+        <p class="hint">The set being screened for novelty.</p>
+        <input type="file" class="file-input" accept=".xls,.xlsx,.csv,.fasta,.fa">
+        <div class="file-status muted">No file selected.</div>
+        <div class="col-picker hidden">
+          <label>ID column
+            <select class="id-col"></select>
+          </label>
+          <label>Sequence column
+            <select class="seq-col"></select>
+          </label>
+        </div>
+        <div class="warnings"></div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ------------------------------------------------------------------ -->
+  <section class="panel">
+    <h2>2 &middot; Method and cutoffs</h2>
+    <div class="params">
+      <fieldset>
+        <legend>Methods</legend>
+        <label class="check">
+          <input type="checkbox" id="use-cdhit" checked disabled>
+          <span>CD-HIT-2D <em>(always runs)</em></span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="use-crosscheck">
+          <span>Cross-check (Biopython alignment)</span>
+        </label>
+        <p class="hint">
+          CD-HIT's k-mer prefilter can miss near-duplicates on short peptides.
+          The cross-check aligns every candidate against every known, so it is
+          slower but exhaustive.
+        </p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Cutoffs <em>(applied to both methods)</em></legend>
+        <label class="num">Identity cutoff %
+          <input type="number" id="identity" min="40" max="100" step="0.1"
+                 value="{{ defaults.identity }}">
+        </label>
+        <label class="num">Coverage cutoff %
+          <input type="number" id="coverage" min="0" max="100" step="0.1"
+                 value="{{ defaults.coverage }}">
+        </label>
+        <p class="hint">
+          Both are measured against the <strong>shorter</strong> of the two
+          sequences, matching cd-hit-2d's <code>-c</code> / <code>-aS</code>.
+        </p>
+      </fieldset>
+    </div>
+
+    <div class="run-row">
+      <button id="run-btn" disabled>Run filter</button>
+      <span class="spinner hidden" id="spinner" aria-hidden="true"></span>
+      <span class="run-note muted" id="run-note">Upload both files to enable.</span>
+    </div>
+  </section>
+
+  <!-- ------------------------------------------------------------------ -->
+  <section class="panel hidden" id="results">
+    <h2>3 &middot; Results</h2>
+    <div id="result-warnings"></div>
+
+    <div class="cards" id="summary-cards"></div>
+
+    <div class="table-controls">
+      <div class="segmented" id="decision-filter">
+        <button data-value="ALL" class="active">All</button>
+        <button data-value="KEEP">Keep</button>
+        <button data-value="REMOVE">Remove</button>
+      </div>
+      <input type="search" id="search" placeholder="Filter by ID, sequence or known&hellip;">
+      <div class="spacer"></div>
+      <button id="download-btn" title="Exports exactly the rows shown below.">
+        Download (.xlsx)
+      </button>
+    </div>
+
+    <div class="table-wrap">
+      <table id="results-table">
+        <thead><tr id="results-head"></tr></thead>
+        <tbody id="results-body"></tbody>
+      </table>
+    </div>
+    <p class="muted" id="row-count"></p>
+  </section>
+</main>
+
+<div id="error-banner" class="banner error hidden"></div>
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

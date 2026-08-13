@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "beta-amp-filter"
+version = "0.1.0"
+description = "Web UI for the CD-HIT-2D / Biopython beta-AMP novelty filter"
+requires-python = ">=3.10"
+dependencies = [
+    "flask>=3.0",
+    "pandas>=2.0",
+    "openpyxl>=3.1",
+    "xlrd>=2.0",
+    "biopython>=1.81",
+]
+
+[tool.setuptools]
+py-modules = ["app", "filter_candidates"]
