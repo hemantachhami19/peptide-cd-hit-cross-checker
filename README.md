@@ -232,9 +232,37 @@ Upload two files:
 
 Accepted formats: `.xlsx`, `.xls`, `.csv`, `.fasta`, `.fa`
 
-For spreadsheets, the app tries to guess which column holds the **ID/name** and
-which holds the **sequence**, based on the column headings. If it guesses wrong,
-or cannot guess, pick the right columns from the dropdowns.
+For spreadsheets, the app tries to guess which column holds the **ID** and which
+holds the **sequence**, based on the column headings. If it guesses wrong, or
+cannot guess, pick the right columns from the dropdowns.
+
+#### IDs versus names
+
+Matching is always done on the **ID**, because that is what CD-HIT works with.
+But IDs are often codes like `DP-457`, which are hard to read in the results.
+
+So there is a third, optional **Name column** picker. Whatever you choose there
+is shown next to the ID in the results table and carried into the exported
+spreadsheet — it never affects the matching itself, only what you see. If your
+spreadsheet has a column called something like `NAME` or `Description`, the app
+selects it automatically; set it to "— none —" if you would rather not see it.
+
+For **FASTA files** this happens on its own. A conventional header is split at
+the first space:
+
+```
+>KN01 Magainin-2 Xenopus laevis
+     ^^^^  ^^^^^^^^^^^^^^^^^^^^^^^^^
+      ID            name
+```
+
+`KN01` becomes the ID and `Magainin-2 Xenopus laevis` becomes the name. This
+matches what CD-HIT does internally — it also cuts headers at the first space —
+so the two always agree.
+
+> If you used an earlier version and your descriptive FASTA files were rejected
+> with "IDs contain whitespace", that is fixed. The whole header used to be
+> treated as one ID.
 
 Example files are included in this repository if you want to try it first:
 `known_beta_AMPs.xlsx` and `candidate_beta_AMPs.xlsx`.
@@ -272,14 +300,20 @@ You get a table with one row per candidate:
 | Column | Meaning |
 | --- | --- |
 | `candidate_id` | Your candidate's ID |
+| `candidate_name` | Its readable name, if your file had one |
 | `sequence` | The peptide sequence |
 | `decision` | `KEEP` (novel) or `REMOVE` (too similar to a known) |
-| `closest_known` | The known peptide it most resembles |
+| `closest_known` | The ID of the known peptide it most resembles |
+| `closest_known_name` | That known peptide's readable name, if available |
 | `identity_pct` | How similar, as a percentage |
 | `coverage_pct` | How much of the shorter sequence the match spans (cross-check only) |
 | `source` | Which method made the call — `cdhit` or `crosscheck` |
 
-Use the **All / Keep / Remove** tabs and the search box to narrow the table.
+The two name columns only appear when there are names to show, so a run from
+plain ID-only files looks exactly as it always did.
+
+Use the **All / Keep / Remove** tabs and the search box to narrow the table. The
+search box matches names as well as IDs and sequences.
 
 **Download .xlsx** exports *exactly the rows currently shown* — so if you are on
 the Keep tab with a search term typed, you get only those rows. The exported

@@ -65,11 +65,21 @@ def _scalar(value):
 
 
 def _grid_from_fasta(data: bytes) -> tuple[list[str], list[list]]:
+    """
+    Split each header into (id, description) at the first run of whitespace.
+
+    This mirrors what cd-hit-2d itself does -- it truncates FASTA headers at the
+    first space -- so the id we key on here is byte-identical to the one CD-HIT
+    will report back in its .clstr file. The remainder of the header is kept as
+    a human-readable name rather than being discarded, so a conventional
+    ">AMP001 Magainin-2 Xenopus laevis" header stays fully usable.
+    """
     rows, header, chunks = [], None, []
 
     def flush():
         if header is not None:
-            rows.append([header, "".join(chunks)])
+            ident, _, description = header.partition(" ")
+            rows.append([ident, description.strip(), "".join(chunks)])
 
     for raw in data.decode("utf-8", errors="replace").splitlines():
         line = raw.strip()
@@ -77,11 +87,12 @@ def _grid_from_fasta(data: bytes) -> tuple[list[str], list[list]]:
             continue
         if line.startswith(">"):
             flush()
-            header, chunks[:] = line[1:].strip(), []
+            # Tabs count as header separators too, so fold them to spaces first.
+            header, chunks[:] = line[1:].replace("\t", " ").strip(), []
         elif header is not None:
             chunks.append(line)
     flush()
-    return ["id", "sequence"], rows
+    return ["id", "name", "sequence"], rows
 
 
 def _grid_from_dataframe(frame: pd.DataFrame) -> tuple[list[str], list[list]]:
@@ -118,8 +129,22 @@ def parse_upload(filename: str, data: bytes) -> tuple[list[str], list[list]]:
     return _grid_from_dataframe(pd.read_csv(io.BytesIO(data)))
 
 
-def autodetect(columns: list[str], role: str) -> tuple[int | None, int | None]:
-    """Return (id_col_index, seq_col_index); None where detection failed."""
+def autodetect(
+    columns: list[str], role: str, is_fasta: bool = False
+) -> tuple[int | None, int | None, int | None]:
+    """
+    Return (id_col, name_col, seq_col) indexes; None where detection failed.
+
+    name_col is the optional human-readable label shown alongside results. It is
+    never used for matching -- matching is always on id_col, because that is what
+    cd-hit-2d keys on.
+    """
+    if is_fasta:
+        # We built these three columns ourselves in _grid_from_fasta, so there is
+        # nothing to guess. Skipping the keyword search also avoids the 'known'
+        # role's ("name", "family") rule latching onto the description column.
+        return 0, 1, 2
+
     header = tuple(columns)
     id_idx = None
     for keywords in ID_KEYWORDS[role]:
@@ -132,7 +157,20 @@ def autodetect(columns: list[str], role: str) -> tuple[int | None, int | None]:
         seq_idx = _find_column(header, "seq")
     except ValueError:
         seq_idx = None
-    return id_idx, seq_idx
+
+    # A "name"/"description" column is only worth offering as a label when it is
+    # not already serving as the ID or the sequence.
+    name_idx = None
+    for keyword in ("name", "description", "annotation", "label"):
+        try:
+            candidate = _find_column(header, keyword)
+        except ValueError:
+            continue
+        if candidate not in (id_idx, seq_idx):
+            name_idx = candidate
+            break
+
+    return id_idx, name_idx, seq_idx
 
 
 # --------------------------------------------------------------------------- #
@@ -195,8 +233,23 @@ def validate(rows: list[list], id_col: int, seq_col: int, role: str) -> dict:
         w["level"] == "error" for w in warnings)}
 
 
-def build_records(rows: list[list], id_col: int, seq_col: int, role: str) -> list[dict]:
-    """Rows -> the dict shape filter_candidates expects."""
+def _optional_col(value) -> int | None:
+    """Coerce a name-column index that the UI may send as null/'' to int|None."""
+    if value is None or value == "":
+        return None
+    return int(value)
+
+
+def build_records(
+    rows: list[list], id_col: int, seq_col: int, role: str, name_col: int | None = None
+) -> list[dict]:
+    """
+    Rows -> the dict shape filter_candidates expects.
+
+    'label' is the optional display name. It is deliberately a separate key from
+    'name': filter_candidates keys its score tables off 'name', so that has to
+    stay equal to the ID that cd-hit-2d sees.
+    """
     records = []
     for row in rows:
         ident = "" if row[id_col] is None else str(row[id_col]).strip()
@@ -205,10 +258,14 @@ def build_records(rows: list[list], id_col: int, seq_col: int, role: str) -> lis
         seq = _clean_sequence(row[seq_col])
         if not ident or not seq:
             continue
+        label = ""
+        if name_col is not None and name_col < len(row) and row[name_col] is not None:
+            label = str(row[name_col]).strip()
         if role == "known":
-            records.append({"name": ident, "seq": seq})
+            records.append({"name": ident, "label": label, "seq": seq})
         else:
-            records.append({"sn": ident, "id": ident, "name": ident, "seq": seq})
+            records.append(
+                {"sn": ident, "id": ident, "name": ident, "label": label, "seq": seq})
     return records
 
 
@@ -244,7 +301,8 @@ def api_upload():
     if not rows:
         return jsonify(ok=False, error=f"{upload.filename} contains no data rows."), 400
 
-    id_idx, seq_idx = autodetect(columns, role)
+    is_fasta = Path(upload.filename).suffix.lower() in (".fasta", ".fa")
+    id_idx, name_idx, seq_idx = autodetect(columns, role, is_fasta)
     return jsonify(
         ok=True,
         filename=upload.filename,
@@ -252,6 +310,7 @@ def api_upload():
         rows=rows,
         row_count=len(rows),
         id_col=id_idx,
+        name_col=name_idx,
         seq_col=seq_idx,
         # The UI must prompt rather than guess when this is true.
         seq_col_undetected=seq_idx is None,
@@ -280,10 +339,12 @@ def api_run():
         cross_check = bool(body.get("cross_check", False))
         known = build_records(
             body["known"]["rows"], int(body["known"]["id_col"]),
-            int(body["known"]["seq_col"]), "known")
+            int(body["known"]["seq_col"]), "known",
+            _optional_col(body["known"].get("name_col")))
         candidates = build_records(
             body["candidates"]["rows"], int(body["candidates"]["id_col"]),
-            int(body["candidates"]["seq_col"]), "candidate")
+            int(body["candidates"]["seq_col"]), "candidate",
+            _optional_col(body["candidates"].get("name_col")))
     except (KeyError, TypeError, ValueError, IndexError) as exc:
         return jsonify(ok=False, error=f"Invalid run request: {exc}"), 400
 
@@ -329,10 +390,15 @@ def api_run():
                        f"{len(candidates)} candidates. Results suppressed."),
             ), 500
 
+        # closest_known carries the known's ID (that is what CD-HIT reports);
+        # this maps it back to the readable name so both can be shown.
+        known_labels = {k["name"]: k["label"] for k in known if k["label"]}
+
         rows, unresolved = [], []
         for cand in candidates:
             base = {
                 "candidate_id": cand["sn"],
+                "candidate_name": cand["label"] or None,
                 "sequence": cand["seq"],
                 "length": len(cand["seq"]),
             }
@@ -363,6 +429,11 @@ def api_run():
                 rows.append({**base, "decision": "KEEP", "closest_known": None,
                              "identity_pct": None, "coverage_pct": None,
                              "source": "cdhit", "unresolved": False})
+
+        # Done in one pass afterwards so every branch above gets the lookup,
+        # including the ones that leave closest_known as None.
+        for row in rows:
+            row["closest_known_name"] = known_labels.get(row["closest_known"]) or None
 
         warnings = []
         if unresolved:
@@ -411,12 +482,20 @@ def api_run():
         shutil.rmtree(workdir, ignore_errors=True)
 
 
-COLUMNS = ["candidate_id", "sequence", "decision", "closest_known",
+COLUMNS = ["candidate_id", "candidate_name", "sequence", "decision",
+           "closest_known", "closest_known_name",
            "identity_pct", "coverage_pct", "source"]
+
+# Name columns are dropped from the export when the run had no names to show,
+# so a run from plain ID-only files exports exactly the sheet it did before.
+NAME_COLUMNS = ("candidate_name", "closest_known_name")
 
 
 def _append_rows(sheet, rows: list[dict], include_crosscheck: bool) -> None:
-    columns = COLUMNS if include_crosscheck else [c for c in COLUMNS if c != "coverage_pct"]
+    present = {c for c in NAME_COLUMNS if any(row.get(c) for row in rows)}
+    columns = [c for c in COLUMNS
+               if (include_crosscheck or c != "coverage_pct")
+               and (c not in NAME_COLUMNS or c in present)]
     sheet.append(columns + ["note"])
     for row in rows:
         note = "no cluster-map entry: identity unresolved" if row.get("unresolved") else ""

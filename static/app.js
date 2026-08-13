@@ -10,14 +10,18 @@ const state = {
   query: '',
 };
 
+// nameCol columns are hidden unless the run actually produced names, so an
+// ID-only run shows exactly the table it always did.
 const COLUMNS = [
-  { key: 'candidate_id',  label: 'candidate_id' },
-  { key: 'sequence',      label: 'sequence', cls: 'seq' },
-  { key: 'decision',      label: 'decision' },
-  { key: 'closest_known', label: 'closest_known' },
-  { key: 'identity_pct',  label: 'identity_pct', num: true },
-  { key: 'coverage_pct',  label: 'coverage_pct', num: true, crossOnly: true },
-  { key: 'source',        label: 'source' },
+  { key: 'candidate_id',       label: 'candidate_id' },
+  { key: 'candidate_name',     label: 'candidate_name', nameCol: true },
+  { key: 'sequence',           label: 'sequence', cls: 'seq' },
+  { key: 'decision',           label: 'decision' },
+  { key: 'closest_known',      label: 'closest_known' },
+  { key: 'closest_known_name', label: 'closest_known_name', nameCol: true },
+  { key: 'identity_pct',       label: 'identity_pct', num: true },
+  { key: 'coverage_pct',       label: 'coverage_pct', num: true, crossOnly: true },
+  { key: 'source',             label: 'source' },
 ];
 
 const $  = (sel, root = document) => root.querySelector(sel);
@@ -73,7 +77,8 @@ $$('.upload-card').forEach(card => {
 
     state[role] = {
       filename: data.filename, columns: data.columns, rows: data.rows,
-      id_col: data.id_col, seq_col: data.seq_col, validation: null,
+      id_col: data.id_col, seq_col: data.seq_col, name_col: data.name_col,
+      validation: null,
     };
 
     status.className = 'file-status ok';
@@ -83,6 +88,7 @@ $$('.upload-card').forEach(card => {
     picker.classList.remove('hidden');
     fillSelect($('.id-col', card), data.columns, data.id_col, data.id_col_undetected);
     fillSelect($('.seq-col', card), data.columns, data.seq_col, data.seq_col_undetected);
+    fillSelect($('.name-col', card), data.columns, data.name_col, false, '— none —');
 
     const pending = [];
     if (data.seq_col_undetected) {
@@ -100,24 +106,29 @@ $$('.upload-card').forEach(card => {
     refreshRunButton();
   });
 
-  ['.id-col', '.seq-col'].forEach(sel => {
+  ['.id-col', '.seq-col', '.name-col'].forEach(sel => {
     $(sel, card).addEventListener('change', async () => {
       const entry = state[role];
       if (!entry) return;
       entry.id_col = parseInt($('.id-col', card).value, 10);
       entry.seq_col = parseInt($('.seq-col', card).value, 10);
+      const rawName = $('.name-col', card).value;
+      entry.name_col = rawName === '' ? null : parseInt(rawName, 10);
       $(sel, card).classList.remove('undetected');
-      await revalidate(role);
+      // The name column is display-only, so it cannot change validation.
+      if (sel !== '.name-col') await revalidate(role);
       refreshRunButton();
     });
   });
 });
 
-function fillSelect(select, columns, selected, undetected) {
+function fillSelect(select, columns, selected, undetected, blankLabel) {
   select.innerHTML = '';
-  if (undetected) {
+  if (undetected || blankLabel) {
     const opt = document.createElement('option');
-    opt.value = ''; opt.textContent = '— select a column —';
+    opt.value = '';
+    opt.textContent = blankLabel || '— select a column —';
+    if (selected === null || selected === undefined) opt.selected = true;
     select.appendChild(opt);
   }
   columns.forEach((name, index) => {
@@ -212,13 +223,19 @@ $('#run-btn').addEventListener('click', async () => {
 
 function pick(entry) {
   return { filename: entry.filename, rows: entry.rows,
-           id_col: entry.id_col, seq_col: entry.seq_col };
+           id_col: entry.id_col, seq_col: entry.seq_col,
+           name_col: entry.name_col === undefined ? null : entry.name_col };
 }
 
 /* ---------------------------------------------------------------- results */
 function activeColumns() {
   const cross = state.results.run_params.cross_check;
-  return COLUMNS.filter(col => cross || !col.crossOnly);
+  const rows = state.results.rows;
+  return COLUMNS.filter(col => {
+    if (col.crossOnly && !cross) return false;
+    if (col.nameCol) return rows.some(row => row[col.key]);
+    return true;
+  });
 }
 
 function renderResults() {
@@ -271,7 +288,8 @@ function visibleRows() {
   let rows = state.results.rows.filter(row => {
     if (state.decision !== 'ALL' && row.decision !== state.decision) return false;
     if (!query) return true;
-    return [row.candidate_id, row.sequence, row.closest_known]
+    return [row.candidate_id, row.candidate_name, row.sequence,
+            row.closest_known, row.closest_known_name]
       .some(v => v && String(v).toLowerCase().includes(query));
   });
 
