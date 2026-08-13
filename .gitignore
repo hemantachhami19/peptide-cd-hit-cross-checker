@@ -1,0 +1,28 @@
+# Virtual environments — never commit these. They contain absolute paths and
+# OS/CPU-specific compiled binaries, so a committed venv breaks on any other
+# machine. Each user creates their own with `python3 -m venv .venv`.
+.venv/
+venv/
+env/
+ENV/
+
+# Python build/cache artefacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Editor / IDE settings (personal, not project config)
+.idea/
+.vscode/
+
+# LibreOffice / Excel lock files, created while a spreadsheet is open
+.~lock.*
+
+# Scratch directory the CLI writes its intermediate FASTA files into
+cdhit_work/
+
+# OS clutter
+.DS_Store
+Thumbs.db

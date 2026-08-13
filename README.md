@@ -113,6 +113,20 @@ Type each command exactly as written and press Enter after each one. Some
 commands take a minute to finish — wait until the prompt comes back before
 typing the next one.
 
+### `python3` or `python`?
+
+Different systems name the command differently, and the instructions below use
+`python3`. If you get "command not found: python3", use `python` instead —
+everywhere, consistently. Check which one your machine has:
+
+```
+python3 --version
+python --version
+```
+
+Use whichever prints **3.10 or higher**. If one prints `Python 2.7`, that is the
+wrong one — do not use it.
+
 ---
 
 ## Step 1 — Download the project
@@ -134,43 +148,55 @@ assumes you are inside the project folder.
 
 ## Step 2 — Create a private space for the project's dependencies
 
-This creates an isolated folder so the app's requirements don't interfere with
-anything else on your computer.
+This creates an isolated folder (a "virtual environment") so the app's
+requirements don't interfere with anything else on your computer. It is built
+fresh on **your** machine, for **your** operating system — which is why it is
+not included in the download.
 
 ```
 python3 -m venv .venv
 ```
 
-Now **activate** it:
+Now **activate** it. This is the one command that genuinely differs by system:
 
-- **macOS / Linux / WSL:**
-
-  ```
-  source .venv/bin/activate
-  ```
-
-- **Windows PowerShell:**
-
-  ```
-  .venv\Scripts\Activate.ps1
-  ```
+| Your system | Command |
+| --- | --- |
+| macOS | `source .venv/bin/activate` |
+| Linux | `source .venv/bin/activate` |
+| Windows (WSL / Ubuntu window) | `source .venv/bin/activate` |
+| Windows (PowerShell) | `.venv\Scripts\Activate.ps1` |
+| Windows (old Command Prompt) | `.venv\Scripts\activate.bat` |
 
 You will know it worked because your prompt now starts with `(.venv)`.
 
-> You have to run the activate command **every time** you open a new terminal to
-> use the app. Creating it (`python3 -m venv .venv`) is only done once.
+> **This is the step people skip.** You must run the activate command **every
+> time you open a new terminal**. Creating the environment
+> (`python3 -m venv .venv`) is only done once, but activating is every time.
+
+If PowerShell refuses with "running scripts is disabled on this system", run
+this once and then try activating again:
+
+```
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
 
 ---
 
 ## Step 3 — Install the app
 
+With `(.venv)` showing in your prompt:
+
 ```
 pip install -e .
 ```
 
-This downloads Flask, pandas, openpyxl and Biopython. It takes a minute or two
-and prints a lot of text. As long as the last line says something like
-`Successfully installed ...`, it worked.
+This downloads Flask, pandas, openpyxl and Biopython — the correct builds for
+your operating system. It takes a minute or two and prints a lot of text. As
+long as the last line says something like `Successfully installed ...`, it
+worked.
+
+If `pip` is not found, use `python3 -m pip install -e .` instead — this works
+everywhere and always targets the environment you have activated.
 
 ---
 
@@ -180,7 +206,8 @@ and prints a lot of text. As long as the last line says something like
 python app.py
 ```
 
-You should see:
+You should see something close to this — the path will differ depending on how
+you installed CD-HIT, which is fine:
 
 ```
 cd-hit-2d found at: /usr/bin/cd-hit-2d
@@ -264,7 +291,7 @@ run was done.
 
 ## Coming back to it later
 
-Once installed, you only need three commands each time:
+Once installed, you only need three commands each time. On macOS, Linux or WSL:
 
 ```
 cd peptide-cd-hit-cross-checker
@@ -272,7 +299,38 @@ source .venv/bin/activate
 python app.py
 ```
 
+On Windows PowerShell, the middle line is `.venv\Scripts\Activate.ps1` instead.
+
 Then open <http://127.0.0.1:5000>.
+
+You do **not** repeat Steps 1–3. If you ever move the project folder to a
+different location or a different computer, delete the `.venv` folder and redo
+Steps 2 and 3 — a virtual environment is tied to the exact path and machine it
+was built on and cannot be moved.
+
+---
+
+## Moving to another computer
+
+Do not copy the project folder across machines with a USB stick or Dropbox. The
+`.venv` folder contains compiled programs built for one specific operating
+system and processor, plus the full path it was created at, so a copied one will
+not work on a Mac if it was built on Linux (or vice versa).
+
+Instead, on the new computer: install the prerequisites, `git clone` the project
+fresh, and run Steps 2 and 3. That takes two minutes and always works.
+
+If you are using a clone made before this was sorted out and it contains a
+`.venv` folder that came down with the download, delete it and rebuild:
+
+```
+rm -rf .venv
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e .
+```
+
+(On Windows PowerShell, the first line is `Remove-Item -Recurse -Force .venv`.)
 
 ---
 
@@ -284,12 +342,35 @@ above. The app deliberately refuses to start rather than fail halfway through a
 run.
 
 **"command not found: python3"**
-Python is not installed, or the installer did not add it to your PATH. On
-Windows, try `python` instead of `python3`.
+Python is not installed, or the installer did not add it to your PATH. Try
+`python` instead — see "`python3` or `python`?" above.
 
 **"command not found: pip"**
-You forgot to activate the environment. Run the `source .venv/bin/activate`
-command from Step 2 — your prompt should show `(.venv)`.
+You forgot to activate the environment. Run the activate command from Step 2 —
+your prompt should show `(.venv)`. If it still fails after activating, use
+`python3 -m pip` in place of `pip`.
+
+**"ModuleNotFoundError: No module named 'pandas'" (or flask, openpyxl, Bio)**
+Almost always one of two things:
+
+1. **The environment is not activated.** Check for `(.venv)` at the start of
+   your prompt. If it is missing, run the activate command from Step 2.
+2. **You have a stale `.venv` folder** that was copied or downloaded from
+   another computer rather than built on this one. Delete it and rebuild — see
+   "Moving to another computer" above.
+
+To confirm which Python is actually being used, run:
+
+```
+python -c "import sys; print(sys.executable)"
+```
+
+The path it prints should be inside your project's `.venv` folder. If it says
+`/usr/bin/python3` or similar, the environment is not active.
+
+**PowerShell: "running scripts is disabled on this system"**
+Windows blocks the activate script by default. Run
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, then activate again.
 
 **The browser says the site can't be reached**
 The app is not running. Check the terminal window: it should still be showing
