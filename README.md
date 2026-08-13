@@ -60,9 +60,43 @@ cd-hit-2d -h
 If you see a wall of help text, you have it. If you see "command not found":
 
 - **Ubuntu / Debian Linux** — `sudo apt install cd-hit`
-- **macOS** — `brew install cd-hit`
-  (if `brew` is not installed, get it from <https://brew.sh> first)
+- **macOS** — see the macOS note below; it is not a one-liner.
 - **Windows** — use WSL, see the Windows note at the bottom.
+
+Note that the app needs `cd-hit-2d` specifically, not just `cd-hit`. Every
+install route below provides both.
+
+#### Installing CD-HIT on macOS
+
+CD-HIT is not in Homebrew's main catalogue, so a plain `brew install cd-hit`
+fails with "No available formula". Use the bioinformatics tap instead:
+
+```
+brew install brewsci/bio/cd-hit
+```
+
+(If `brew` itself is missing, install Homebrew from <https://brew.sh> first.)
+
+If that fails, the most reliable alternative needs no compiler at all — install
+via **conda**, if you have Anaconda or Miniconda:
+
+```
+conda install -c bioconda cd-hit
+```
+
+As a last resort, build it yourself. The `openmp=no` flag matters: Apple's
+compiler does not include OpenMP, and leaving it on is the usual reason a
+hand-built CD-HIT fails on a Mac.
+
+```
+git clone https://github.com/weizhongli/cdhit.git
+cd cdhit
+make openmp=no
+sudo make PREFIX=/usr/local/bin install
+```
+
+Then go back to the project folder and carry on. Check it worked with
+`cd-hit-2d -h`.
 
 ---
 
